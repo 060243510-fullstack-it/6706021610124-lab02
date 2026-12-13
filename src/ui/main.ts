@@ -50,6 +50,56 @@ const render = (current: readonly Equipment[]): void => {
   //    - ทุกปุ่มใส่ dataset.id = String(item.id)
   // 3. ใช้ textContent เท่านั้น ห้ามใช้ innerHTML กับชื่ออุปกรณ์ (XSS)
   // 4. summary บอกจำนวนที่ว่างด้วย เช่น "มีอุปกรณ์ 4 รายการ · ว่าง 2" (ใช้ listAvailable)
+  list.replaceChildren()
+  let listItem = items.map((item) => {
+    let li = document.createElement('li')
+    li.style.display = "flex"
+    li.textContent = item.name  
+
+   
+
+    let container = document.createElement('div')
+    container.className = "container"
+    container.style.display = "flex"
+    container.style.width = "100%"
+    container.style.marginBottom = "10px"
+
+    let span = document.createElement("li")
+    span.textContent = item.status === "available" ? "ว่าง" : item.borrowedBy ?? "ไม่ระบุ"
+    span.style.display = "flex"
+    span.style.justifyContent = "center"
+    span.style.alignItems = "center"
+    span.style.marginLeft = "20px"
+    span.style.marginRight = "20px"
+
+    let btn_group = document.createElement('div')
+    btn_group.className = "btn-group"
+    btn_group.style.display = "flex"
+    btn_group.style.gap = "10px"
+    btn_group.style.marginLeft = "auto"
+    // btn borrow
+    let btn_borrow = document.createElement('button')
+    btn_borrow.textContent = "ยืม"
+    btn_borrow.id = "btn_borrow"
+    btn_borrow.style.backgroundColor = "#51b841"
+    btn_borrow.style.border = "2px solid #41a731"
+    btn_borrow.style.borderRadius = "5px"
+    
+
+
+    let btn_delete = document.createElement('button')
+    btn_delete.textContent = "ลบ"
+    btn_delete.id = "btn_delete"
+    btn_delete.style.backgroundColor = "#d22b2b"
+    btn_delete.style.border = "2px solid #9a2727"
+    btn_delete.style.borderRadius = "5px"
+
+    btn_group.append(btn_borrow, btn_delete)
+    container.append(li, span, btn_group)
+    list.appendChild(container)
+
+
+  })
 };
 
 // ---------- CP6 event ----------
