@@ -2,10 +2,8 @@
 // main.ts ไม่มีกฎของระบบเอง ทุกปุ่มเรียกฟังก์ชันใน borrowRules.ts
 // ลำดับทุกครั้ง: event → กฎ → saveItems → render
 import type { Equipment } from "../types";
-import { loadItems } from "../data/store";
-// CP5–CP6: import ฟังก์ชันที่ต้องใช้เพิ่ม เช่น
-// import { listAvailable, borrowItem } from "../domain/borrowRules";
-// import { saveItems } from "../data/store";
+import { loadItems, saveItems } from "../data/store";
+import { addItem, borrowItem, listAvailable, removeItem, returnItem } from "../domain/borrowRules";
 
 // ผู้ยืมของแอปนี้
 const USER_ID = "ก้อง";
@@ -19,7 +17,10 @@ const message = document.querySelector("#message");
 if (!(list instanceof HTMLUListElement)) throw new Error("ไม่พบ <ul id=\"equipment-list\">");
 if (!(summary instanceof HTMLParagraphElement)) throw new Error("ไม่พบ <p id=\"summary\">");
 if (!(message instanceof HTMLParagraphElement)) throw new Error("ไม่พบ <p id=\"message\">");
-// CP6: หา #add-form (HTMLFormElement) และ #new-name (HTMLInputElement) แบบเดียวกัน
+const form = document.querySelector("#add-form");
+const input = document.querySelector("#new-name");
+if (!(form instanceof HTMLFormElement)) throw new Error("ไม่พบ <form id=\"add-form\">");
+if (!(input instanceof HTMLInputElement)) throw new Error("ไม่พบ <input id=\"new-name\">");
 
 // ---------- state ----------
 // ข้อมูลอยู่ที่ตัวแปรนี้ที่เดียว หน้าจอวาดจากตัวแปรนี้
@@ -38,35 +39,70 @@ const showMessage = (text: string, kind: "error" | "info" = "error"): void => {
 };
 
 // ---------- CP5 render ----------
-const render = (current: readonly Equipment[]): void => {
-  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ`;
+const makeButton = (label: string, action: string, id: number): HTMLButtonElement => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.dataset.action = action;
+  button.dataset.id = String(id);
+  return button;
+};
 
-  // CP5: วาดรายการอุปกรณ์ใน list (ต่อยอดจาก Lab 1 CP5 ที่ใช้ for...of + createElement("li"))
-  // 1. list.replaceChildren() ล้างของเก่าก่อน
-  // 2. ทุกชิ้นสร้าง <li> ที่มี
-  //    - <span> ข้อความ "กล้อง · ว่าง" หรือ "โปรเจกเตอร์ · อาจารย์ยืม"
-  //    - ปุ่ม "ยืม" (dataset.action = "borrow") ถ้าว่าง หรือ "คืน" (dataset.action = "return") ถ้าถูกยืม
-  //    - ปุ่ม "ลบ" (dataset.action = "remove")
-  //    - ทุกปุ่มใส่ dataset.id = String(item.id)
-  // 3. ใช้ textContent เท่านั้น ห้ามใช้ innerHTML กับชื่ออุปกรณ์ (XSS)
-  // 4. summary บอกจำนวนที่ว่างด้วย เช่น "มีอุปกรณ์ 4 รายการ · ว่าง 2" (ใช้ listAvailable)
+const render = (current: readonly Equipment[]): void => {
+  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ · ว่าง ${listAvailable(current).length}`;
+
+  list.replaceChildren();
+  for (const item of current) {
+    const li = document.createElement("li");
+
+    const text = document.createElement("span");
+    const state = item.status === "available" ? "ว่าง" : `${item.borrowedBy ?? "มีคน"}ยืม`;
+    text.textContent = `${item.name} · ${state}`;
+    li.append(text);
+
+    if (item.status === "available") {
+      li.append(makeButton("ยืม", "borrow", item.id));
+    } else {
+      li.append(makeButton("คืน", "return", item.id));
+    }
+    li.append(makeButton("ลบ", "remove", item.id));
+
+    list.append(li);
+  }
 };
 
 // ---------- CP6 event ----------
-// ฟอร์มเพิ่ม:
-//   form.addEventListener("submit", (event) => { ... })
-//   event.preventDefault() ก่อน ไม่อย่างนั้นหน้ารีโหลดและ state หาย
-//   items = addItem(items, input.value) → saveItems(items) → render(items) → ล้างช่องกรอก
-//
-// ปุ่มในรายการ: ผูก click ที่ list ครั้งเดียว (event delegation)
-//   const button = event.target
-//   ถ้าไม่ใช่ HTMLButtonElement ให้ return
-//   const id = Number(button.dataset.id)
-//   เลือกฟังก์ชันตาม button.dataset.action: borrowItem / returnItem / removeItem
-//
-// ทุก event ห่อด้วย try/catch แล้วแสดงข้อความ error บนหน้าจอ
-//   catch (err) { showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด") }
-// ทำสำเร็จให้ showMessage("") เพื่อซ่อนข้อความเก่า
+// เปลี่ยน state ผ่านกฎ → saveItems → render แล้วซ่อนข้อความเก่า
+// ถ้ากฎ throw ให้แสดงข้อความ error แทน (state ไม่เปลี่ยน)
+const update = (change: (current: readonly Equipment[]) => Equipment[]): boolean => {
+  try {
+    items = change(items);
+    saveItems(items);
+    render(items);
+    showMessage("");
+    return true;
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+    return false;
+  }
+};
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (update((current) => addItem(current, input.value))) {
+    input.value = "";
+  }
+});
+
+list.addEventListener("click", (event) => {
+  const button = event.target;
+  if (!(button instanceof HTMLButtonElement)) return;
+  const id = Number(button.dataset.id);
+  const action = button.dataset.action;
+  if (action === "borrow") update((current) => borrowItem(current, id, USER_ID));
+  else if (action === "return") update((current) => returnItem(current, id));
+  else if (action === "remove") update((current) => removeItem(current, id));
+});
 
 render(items);
 showMessage(`ยืมในชื่อ ${USER_ID}`, "info");
